@@ -46,6 +46,14 @@ on:
         required: false
         type: string
         default: ''
+      trivy-ignore-unfixed:
+        description: >
+          Skip CRITICAL vulnerabilities that have no fix released yet. Keep false for services with
+          their own dependencies; set true only for stock images (e.g. the gateway) where the only
+          possible fix is a newer base image or package.
+        required: false
+        type: boolean
+        default: false
     secrets:
       SONAR_TOKEN:
         required: false
@@ -179,7 +187,7 @@ jobs:
           format: table
           severity: CRITICAL
           exit-code: '1'
-          ignore-unfixed: false
+          ignore-unfixed: ${{ inputs.trivy-ignore-unfixed }}
           vuln-type: os,library
 
       - name: Log in to GHCR

@@ -43,6 +43,9 @@ jobs:
       context: infra/gateway
       # The entrypoint renders the template, then "nginx -t" validates the final config.
       smoke-test: docker run --rm "$IMAGE" nginx -t
+      # Stock nginx image: the Dockerfile already pulls the latest base image and Alpine patches,
+      # so only fail on CRITICAL CVEs that have a fix (they come back as soon as one is released).
+      trivy-ignore-unfixed: true
     secrets: inherit
     permissions:
       contents: read
