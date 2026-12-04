@@ -11,6 +11,12 @@ ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
     CONTRACT_UPSTREAM=contract:3003 \
     NOTIFICATION_UPSTREAM=notification:3004
 
+# Apply Alpine security patches released after the base image was built (Trivy fails on CRITICAL),
+# then drop back to the image's non-root user (uid 101).
+USER root
+RUN apk upgrade --no-cache
+USER 101
+
 COPY proxy-headers.conf /etc/nginx/snippets/proxy-headers.conf
 COPY default.conf.template /etc/nginx/templates/default.conf.template
 
