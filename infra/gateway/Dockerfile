@@ -1,6 +1,6 @@
 # RecettePay API gateway: NGINX with JWT check (auth_request) and rate limiting.
 # nginx-unprivileged runs as a non-root user (uid 101) and listens on 8080.
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM nginxinc/nginx-unprivileged:1.30-alpine
 
 # Upstream addresses; override them per environment (Kubernetes needs full DNS names,
 # e.g. ACCOUNT_UPSTREAM=account.staging.svc.cluster.local:3001).
