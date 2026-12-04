@@ -1,0 +1,31 @@
+# Dependabot version updates. PRs target develop, like every other change.
+# Each member adds an entry for their service's package ecosystem and Dockerfile.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /services/account
+    target-branch: develop
+    schedule: { interval: weekly }
+    commit-message: { prefix: "chore(account)" }
+    groups:
+      dev-dependencies:
+        dependency-type: development
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: docker
+    directory: /services/account
+    target-branch: develop
+    schedule: { interval: weekly }
+    commit-message: { prefix: "chore(account)" }
+
+  - package-ecosystem: docker
+    directory: /infra/gateway
+    target-branch: develop
+    schedule: { interval: weekly }
+    commit-message: { prefix: "chore(gateway)" }
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule: { interval: weekly }
+    commit-message: { prefix: "chore(ci)" }
