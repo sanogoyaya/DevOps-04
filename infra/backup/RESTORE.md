@@ -12,6 +12,8 @@ Targets: RPO 24 h (lose at most one day), RTO < 2 h.
 Run one by hand: `kubectl create job --from=cronjob/db-backup manual-backup -n staging`
 
 ## Test locally (Docker Compose)
+Needs `pg_dump`, `openssl` and [rclone](https://rclone.org/install/) on your machine
+(the scripts talk to MinIO through rclone; no rclone config file is needed).
 ```bash
 docker compose -f infra/docker-compose.payment.yml up -d postgres-payment minio
 export S3_ENDPOINT=http://localhost:9000 S3_ACCESS_KEY=minioadmin S3_SECRET_KEY=minioadmin
