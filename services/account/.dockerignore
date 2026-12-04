@@ -1,0 +1,12 @@
+node_modules
+coverage
+tests
+.env
+.env.*
+*.md
+Dockerfile
+.dockerignore
+eslint.config.js
+sonar-project.properties
+values-*.yaml
+openapi.yaml

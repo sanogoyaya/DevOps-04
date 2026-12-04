@@ -1,0 +1,62 @@
+# API gateway pipeline: build -> config test -> Trivy -> push to GHCR.
+name: gateway
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+concurrency:
+  group: gateway-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      gateway: ${{ steps.filter.outputs.gateway }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            gateway:
+              - 'infra/gateway/**'
+              - '.github/workflows/gateway-ci.yml'
+              - '.github/workflows/service-ci.yml'
+
+  ci:
+    needs: changes
+    if: needs.changes.outputs.gateway == 'true'
+    uses: ./.github/workflows/service-ci.yml
+    with:
+      service: gateway
+      language: docker
+      context: infra/gateway
+      # The entrypoint renders the template, then "nginx -t" validates the final config.
+      smoke-test: docker run --rm "$IMAGE" nginx -t
+      # Stock nginx image: the Dockerfile already pulls the latest base image and Alpine patches,
+      # so only fail on CRITICAL CVEs that have a fix (they come back as soon as one is released).
+      trivy-ignore-unfixed: true
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: write
+
+  # Required status check: "gateway / gate".
+  gate:
+    needs: [changes, ci]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          if [ "${{ needs.changes.result }}" != "success" ]; then exit 1; fi
+          if [ "${{ needs.ci.result }}" = "failure" ] || [ "${{ needs.ci.result }}" = "cancelled" ]; then exit 1; fi

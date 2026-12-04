@@ -1,0 +1,376 @@
+openapi: 3.0.3
+info:
+  title: RecettePay Account service
+  version: 0.1.0
+  description: |
+    Sign-up and login (bcrypt + JWT), driver and owner profiles, vehicles and driver assignment.
+
+    Through the gateway every path is prefixed with `/api/accounts`
+    (for example `POST /api/accounts/auth/login`). `/internal/*`, `/metrics` and
+    `/auth/verify` are not reachable through the gateway.
+
+    Events published: `driver.assigned`. Events consumed: `contract.completed`.
+servers:
+  - url: http://localhost:8080/api/accounts
+    description: Through the API gateway
+  - url: http://localhost:3001
+    description: Direct (local development)
+
+tags:
+  - name: auth
+  - name: accounts
+  - name: vehicles
+  - name: platform
+  - name: internal
+
+paths:
+  /auth/register:
+    post:
+      tags: [auth]
+      summary: Create a driver or owner account
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Account created; the response includes a token so the user is logged in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /auth/login:
+    post:
+      tags: [auth]
+      summary: Log in with phone and password
+      description: Rate-limited by the gateway (5 requests per minute per IP, burst 5).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, password]
+              properties:
+                phone: { type: string, example: '+237670000001' }
+                password: { type: string, format: password }
+      responses:
+        '200':
+          description: Logged in
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { description: Too many login attempts (returned by the gateway) }
+
+  /auth/verify:
+    get:
+      tags: [auth]
+      summary: Check a JWT (used by the gateway's auth_request)
+      responses:
+        '200':
+          description: Token valid
+          headers:
+            X-User-Id: { schema: { type: string, format: uuid } }
+            X-User-Role: { schema: { type: string, enum: [driver, owner] } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sub: { type: string, format: uuid }
+                  role: { type: string, enum: [driver, owner] }
+                  exp: { type: integer, description: Expiry, Unix seconds }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /accounts/me:
+    get:
+      tags: [accounts]
+      summary: Current user's profile
+      responses:
+        '200':
+          description: Profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [accounts]
+      summary: Update the current user's profile (only the fields sent change)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfileUpdate' }
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /accounts/drivers:
+    get:
+      tags: [accounts]
+      summary: Find a driver by phone (owners only)
+      parameters:
+        - in: query
+          name: phone
+          required: true
+          schema: { type: string, example: '+237670000001' }
+      responses:
+        '200':
+          description: Driver found
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DriverSummary' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /vehicles:
+    get:
+      tags: [vehicles]
+      summary: Owners get the vehicles they own; drivers get the vehicle assigned to them
+      responses:
+        '200':
+          description: Vehicles
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Vehicle' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    post:
+      tags: [vehicles]
+      summary: Register a vehicle (owners only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plateNumber]
+              properties:
+                plateNumber: { type: string, example: 'LT 123 AB', description: Stored in upper case }
+                make: { type: string, example: Toyota }
+                model: { type: string, example: Corolla }
+                year: { type: integer, example: 2015 }
+      responses:
+        '201':
+          description: Vehicle created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Vehicle' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /vehicles/{id}:
+    get:
+      tags: [vehicles]
+      summary: One vehicle (its owner or its current driver only)
+      parameters:
+        - $ref: '#/components/parameters/VehicleId'
+      responses:
+        '200':
+          description: Vehicle
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Vehicle' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /vehicles/{id}/assign:
+    post:
+      tags: [vehicles]
+      summary: Assign a driver to the vehicle (owner of the vehicle only)
+      description: |
+        Replaces the vehicle's current driver, if any. A driver can drive only one vehicle at a time.
+        Publishes `driver.assigned { driverId, ownerId, vehicleId }`.
+      parameters:
+        - $ref: '#/components/parameters/VehicleId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [driverId]
+              properties:
+                driverId: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Driver assigned
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Vehicle' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /health:
+    get:
+      tags: [platform]
+      summary: Liveness and readiness (checks the database)
+      security: []
+      responses:
+        '200': { description: Healthy }
+        '503': { description: Database unreachable }
+
+  /metrics:
+    get:
+      tags: [platform]
+      summary: Prometheus metrics
+      security: []
+      responses:
+        '200':
+          description: Prometheus text format
+          content:
+            text/plain: { schema: { type: string } }
+
+  /internal/users/{id}:
+    get:
+      tags: [internal]
+      summary: Contact details for other services (not exposed by the gateway)
+      security: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: User contact
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: { type: string, format: uuid }
+                  fullName: { type: string }
+                  phone: { type: string }
+                  email: { type: string, nullable: true }
+                  role: { type: string, enum: [driver, owner] }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'HS256 JWT with claims sub (user id), role (driver | owner), iat, exp. See docs/jwt.md.'
+
+  parameters:
+    VehicleId:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [phone, password, role, fullName]
+      properties:
+        phone: { type: string, example: '+237670000001', description: '8-15 digits, optional +; spaces are removed' }
+        password: { type: string, format: password, minLength: 8 }
+        role: { type: string, enum: [driver, owner] }
+        fullName: { type: string, example: Jean Mbarga }
+        email: { type: string, format: email }
+        licenseNumber: { type: string, description: Driving licence (drivers) }
+        nationalId: { type: string }
+        city: { type: string, example: Douala }
+    ProfileUpdate:
+      type: object
+      properties:
+        fullName: { type: string }
+        email: { type: string, format: email }
+        licenseNumber: { type: string }
+        nationalId: { type: string }
+        city: { type: string }
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        phone: { type: string }
+        email: { type: string, nullable: true }
+        role: { type: string, enum: [driver, owner] }
+        fullName: { type: string }
+        licenseNumber: { type: string, nullable: true }
+        nationalId: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+    DriverSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        fullName: { type: string }
+        phone: { type: string }
+        licenseNumber: { type: string, nullable: true }
+        city: { type: string, nullable: true }
+    AuthResponse:
+      type: object
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        token: { type: string }
+        tokenType: { type: string, example: Bearer }
+        expiresIn: { type: string, example: 1h }
+    Vehicle:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        ownerId: { type: string, format: uuid }
+        plateNumber: { type: string }
+        make: { type: string, nullable: true }
+        model: { type: string, nullable: true }
+        year: { type: integer, nullable: true }
+        currentDriverId: { type: string, format: uuid, nullable: true }
+        createdAt: { type: string, format: date-time }
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+        details:
+          type: array
+          items: { type: string }
+
+  responses:
+    ValidationError:
+      description: Invalid request
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Missing, invalid or expired token, or wrong credentials
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: The user's role cannot do this
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: Not found (also used when the resource belongs to someone else)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: Already exists or already assigned
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
