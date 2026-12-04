@@ -1,0 +1,15 @@
+{
+  "users": [{"name": "guest", "password": "guest", "tags": "administrator"}],
+  "vhosts": [{"name": "/"}],
+  "permissions": [{"user": "guest", "vhost": "/", "configure": ".*", "write": ".*", "read": ".*"}],
+  "exchanges": [
+    {"name": "recettepay.events", "vhost": "/", "type": "topic", "durable": true, "auto_delete": false, "internal": false, "arguments": {}},
+    {"name": "recettepay.events.dlx", "vhost": "/", "type": "fanout", "durable": true, "auto_delete": false, "internal": false, "arguments": {}}
+  ],
+  "queues": [
+    {"name": "dead-letter", "vhost": "/", "durable": true, "auto_delete": false, "arguments": {}}
+  ],
+  "bindings": [
+    {"source": "recettepay.events.dlx", "vhost": "/", "destination": "dead-letter", "destination_type": "queue", "routing_key": "", "arguments": {}}
+  ]
+}

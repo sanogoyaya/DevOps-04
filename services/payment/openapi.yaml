@@ -1,0 +1,153 @@
+openapi: 3.0.3
+info:
+  title: RecettePay - Payment service
+  version: 1.0.0
+  description: Append-only ledger of daily payments (recettes) between drivers and owners.
+servers:
+  - url: http://localhost:8080/api/payments   # through the API gateway
+  - url: http://localhost:3002                # direct, local dev
+security: [{ bearerAuth: [] }]
+paths:
+  /health:
+    get:
+      security: []
+      summary: Liveness / readiness probe
+      responses: { "200": { description: OK }, "503": { description: Database down } }
+  /metrics:
+    get:
+      security: []
+      summary: Prometheus metrics
+      responses: { "200": { description: OK } }
+  /internal/contracts:
+    post:
+      security: []
+      summary: Register contract terms (Contract service only, blocked by the gateway)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ContractTerms" }
+      responses: { "201": { description: Created }, "400": { description: Invalid body } }
+  /:
+    get:
+      summary: List my payments (driver sees his, owner sees his vehicles')
+      parameters:
+        - { name: contractId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { $ref: "#/components/schemas/Status" } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Payment" } }
+    post:
+      summary: Record a payment (CASH -> Pending, MOMO -> Confirmed if successful)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewPayment" }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        "400": { description: Invalid amount / method }
+        "402": { description: Mobile Money payment failed }
+        "403": { description: Not a party of this contract }
+        "404": { description: Unknown contract }
+  /{paymentId}:
+    get:
+      summary: One payment with its full status history
+      parameters: [{ $ref: "#/components/parameters/paymentId" }]
+      responses: { "200": { description: OK }, "404": { description: Not found } }
+  /{paymentId}/confirm:
+    post:
+      summary: Owner confirms a Pending or Disputed payment
+      parameters: [{ $ref: "#/components/parameters/paymentId" }]
+      responses: { "200": { description: Confirmed }, "403": { description: Not the owner }, "409": { description: Wrong state } }
+  /{paymentId}/dispute:
+    post:
+      summary: Owner refuses a Pending payment
+      parameters: [{ $ref: "#/components/parameters/paymentId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [reason], properties: { reason: { type: string } } }
+      responses: { "200": { description: Disputed }, "400": { description: Reason missing }, "409": { description: Wrong state } }
+  /{paymentId}/corrections:
+    post:
+      summary: Correct a payment (creates a NEW linked row, original never changes)
+      parameters: [{ $ref: "#/components/parameters/paymentId" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, note]
+              properties: { amount: { type: integer, description: "Difference in FCFA, can be negative" }, note: { type: string } }
+      responses: { "201": { description: Correction recorded } }
+  /contracts/{contractId}/balance:
+    get:
+      summary: Paid, pending, owed and days late for one contract
+      parameters: [{ name: contractId, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Balance" } } } } }
+  /drivers/{driverId}/balance:
+    get:
+      summary: Balance of all contracts of a driver
+      parameters: [{ name: driverId, in: path, required: true, schema: { type: string } }]
+      responses: { "200": { description: OK } }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+  parameters:
+    paymentId: { name: paymentId, in: path, required: true, schema: { type: string, format: uuid } }
+  schemas:
+    Status: { type: string, enum: [PENDING, CONFIRMED, DISPUTED] }
+    ContractTerms:
+      type: object
+      required: [contractId, driverId, ownerId, dailyAmount, startDate]
+      properties:
+        contractId: { type: string }
+        driverId: { type: string }
+        ownerId: { type: string }
+        dailyAmount: { type: integer, example: 5000 }
+        startDate: { type: string, format: date }
+    NewPayment:
+      type: object
+      required: [contractId, amount]
+      properties:
+        contractId: { type: string }
+        amount: { type: integer, example: 5000 }
+        method: { type: string, enum: [CASH, MOMO], default: CASH }
+        phone: { type: string, description: Required for MOMO }
+        date: { type: string, format: date }
+        note: { type: string }
+    Payment:
+      type: object
+      properties:
+        paymentId: { type: string }
+        contractId: { type: string }
+        driverId: { type: string }
+        ownerId: { type: string }
+        amount: { type: integer }
+        method: { type: string }
+        date: { type: string, format: date }
+        status: { $ref: "#/components/schemas/Status" }
+        correctsId: { type: string, nullable: true }
+        history:
+          type: array
+          items:
+            type: object
+            properties: { status: { type: string }, by: { type: string }, reason: { type: string }, at: { type: string } }
+    Balance:
+      type: object
+      properties:
+        contractId: { type: string }
+        dailyAmount: { type: integer }
+        daysElapsed: { type: integer }
+        expected: { type: integer }
+        paid: { type: integer }
+        pending: { type: integer }
+        disputed: { type: integer }
+        owed: { type: integer }
+        daysLate: { type: integer }

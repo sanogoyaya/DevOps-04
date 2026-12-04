@@ -1,0 +1,22 @@
+# Member 2 additions, used ON TOP of Sanogo's infra/docker-compose.yml:
+#   docker compose -f infra/docker-compose.yml -f infra/docker-compose.payment.yml up -d
+# - RabbitMQ: loads the exchange recettepay.events and the dead-letter exchange at start
+# - MinIO: S3 storage for the database backups (console http://localhost:9001)
+services:
+  rabbitmq:
+    volumes:
+      - ./rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-recettepay.conf:ro
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
+    ports: ["9000:9000", "9001:9001"]
+    volumes: [minio-data:/data]
+
+volumes:
+  minio-data:
