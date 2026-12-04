@@ -1,0 +1,51 @@
+# Values for the shared Helm chart infra/helm/service (owned by Member 3).
+# Key names follow the usual chart layout; adjust them if the chart uses different ones.
+nameOverride: account
+
+image:
+  repository: ghcr.io/sanogoyaya/recettepay-account
+  tag: develop          # CI pushes :develop on every merge into develop
+  pullPolicy: Always
+
+replicaCount: 1
+
+containerPort: 3001
+service:
+  port: 3001
+
+probes:
+  path: /health
+
+env:
+  PORT: "3001"
+  JWT_EXPIRES_IN: 1h
+  BCRYPT_ROUNDS: "10"
+  LOG_LEVEL: info
+
+# Read from Kubernetes Secrets created in the namespace (never committed).
+secretEnv:
+  DATABASE_URL:
+    secretName: account-db
+    key: url
+  JWT_SECRET:
+    secretName: jwt
+    key: secret
+  RABBITMQ_URL:
+    secretName: rabbitmq
+    key: url
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 96Mi
+  limits:
+    cpu: 250m
+    memory: 192Mi
+
+# Reached through the gateway, so no Ingress of its own.
+ingress:
+  enabled: false
+
+metrics:
+  enabled: true
+  path: /metrics
