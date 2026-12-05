@@ -51,8 +51,9 @@ jobs:
       contents: read
       packages: write
 
-  # Required status check: "gateway / gate".
+  # Required status check: "gateway-gate" (each workflow's gate needs a unique name).
   gate:
+    name: gateway-gate
     needs: [changes, ci]
     if: always()
     runs-on: ubuntu-latest

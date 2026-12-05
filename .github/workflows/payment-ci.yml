@@ -50,8 +50,9 @@ jobs:
       contents: read
       packages: write
 
-  # Required status check: "payment / gate".
+  # Required status check: "payment-gate" (each workflow's gate needs a unique name).
   gate:
+    name: payment-gate
     needs: [changes, ci]
     if: always()
     runs-on: ubuntu-latest
