@@ -1,0 +1,63 @@
+# Account service pipeline. Copy this file for your service and change the names marked "CHANGE".
+#
+# It runs on every pull request, but the heavy CI only runs when services/payment/** (or the
+# pipeline files) changed. The final "gate" job always reports a result, so it can be a required
+# status check in branch protection even on PRs that do not touch this service.
+
+name: payment   # CHANGE
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+concurrency:
+  group: payment-${{ github.ref }}   # CHANGE
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      service: ${{ steps.filter.outputs.service }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            service:
+              - 'services/payment/**'
+              - '.github/workflows/payment-ci.yml'
+              - '.github/workflows/service-ci.yml'
+
+  ci:
+    needs: changes
+    if: needs.changes.outputs.service == 'true'
+    uses: ./.github/workflows/service-ci.yml
+    with:
+      service: payment   # CHANGE
+      language: python   # CHANGE: node | python
+    secrets: inherit
+    permissions:
+      contents: read
+      packages: write
+
+  # Required status check: "payment / gate".
+  gate:
+    needs: [changes, ci]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail if the pipeline failed
+        run: |
+          echo "changes=${{ needs.changes.result }} ci=${{ needs.ci.result }}"
+          if [ "${{ needs.changes.result }}" != "success" ]; then exit 1; fi
+          if [ "${{ needs.ci.result }}" = "failure" ] || [ "${{ needs.ci.result }}" = "cancelled" ]; then exit 1; fi

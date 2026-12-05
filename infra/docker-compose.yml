@@ -1,0 +1,179 @@
+name: recettepay
+
+x-postgres: &postgres
+  image: postgres:16-alpine
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+
+services:
+
+  # ------------------------------------------------------------ messaging
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_APP_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_APP_PASSWORD}
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ------------------------------------------------------------ databases
+  postgres-account:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: account
+      POSTGRES_USER: account
+      POSTGRES_PASSWORD: ${POSTGRES_ACCOUNT_PASSWORD:?set POSTGRES_ACCOUNT_PASSWORD in infra/.env}
+    ports: ["5433:5432"]
+    volumes: [postgres-account-data:/var/lib/postgresql/data]
+
+  postgres-payment:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: payment
+      POSTGRES_USER: payment
+      POSTGRES_PASSWORD: ${POSTGRES_PAYMENT_PASSWORD:?set POSTGRES_PAYMENT_PASSWORD in infra/.env}
+    ports: ["5434:5432"]
+    volumes: [postgres-payment-data:/var/lib/postgresql/data]
+
+  postgres-contract:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: contract
+      POSTGRES_USER: contract
+      POSTGRES_PASSWORD: ${POSTGRES_CONTRACT_PASSWORD:?set POSTGRES_CONTRACT_PASSWORD in infra/.env}
+    ports: ["5435:5432"]
+    volumes: [postgres-contract-data:/var/lib/postgresql/data]
+
+  postgres-notification:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: notification
+      POSTGRES_USER: notification
+      POSTGRES_PASSWORD: ${POSTGRES_NOTIFICATION_PASSWORD:?set POSTGRES_NOTIFICATION_PASSWORD in infra/.env}
+    ports: ["5436:5432"]
+    volumes: [postgres-notification-data:/var/lib/postgresql/data]
+
+  # ------------------------------------------------------------ services
+
+  # Member 1 - Account Service
+  account:
+    build: ../services/account
+    image: recettepay/account:local
+    restart: unless-stopped
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgres://account:${POSTGRES_ACCOUNT_PASSWORD}@postgres-account:5432/account
+      RABBITMQ_URL: amqp://${RABBITMQ_APP_USER}:${RABBITMQ_APP_PASSWORD}@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in infra/.env}
+      JWT_EXPIRES_IN: 1h
+      LOG_LEVEL: info
+    ports: ["3001:3001"]
+    depends_on:
+      postgres-account:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  # Member 2 - Payment Service (not enabled yet)
+  # payment:
+  #   build: ../services/payment
+  #   image: recettepay/payment:local
+  #   restart: unless-stopped
+  #   environment:
+  #     PORT: 3002
+  #     DATABASE_URL: postgres://payment:${POSTGRES_PAYMENT_PASSWORD}@postgres-payment:5432/payment
+  #     RABBITMQ_URL: amqp://${RABBITMQ_APP_USER}:${RABBITMQ_APP_PASSWORD}@rabbitmq:5672/
+  #     JWT_SECRET: ${JWT_SECRET}
+  #   ports: ["3002:3002"]
+  #   depends_on:
+  #     postgres-payment:
+  #       condition: service_healthy
+  #     rabbitmq:
+  #       condition: service_healthy
+
+  # Member 3 - Contract Service (not enabled yet)
+  # contract:
+  #   build: ../services/contract
+  #   image: recettepay/contract:local
+  #   restart: unless-stopped
+  #   environment:
+  #     PORT: 3003
+  #     DATABASE_URL: postgres://contract:${POSTGRES_CONTRACT_PASSWORD}@postgres-contract:5432/contract
+  #     RABBITMQ_URL: amqp://${RABBITMQ_APP_USER}:${RABBITMQ_APP_PASSWORD}@rabbitmq:5672/
+  #     JWT_SECRET: ${JWT_SECRET}
+  #   ports: ["3003:3003"]
+  #   depends_on:
+  #     postgres-contract:
+  #       condition: service_healthy
+  #     rabbitmq:
+  #       condition: service_healthy
+
+  # Member 4 - Notification API
+  notification:
+    build: ../services/notification
+    image: recettepay/notification:local
+    restart: unless-stopped
+    environment:
+      PORT: 3004
+      DATABASE_URL: postgres://notification:${POSTGRES_NOTIFICATION_PASSWORD}@postgres-notification:5432/notification
+      RABBITMQ_URL: amqp://${RABBITMQ_APP_USER}:${RABBITMQ_APP_PASSWORD}@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in infra/.env}
+      ACCOUNT_SERVICE_URL: http://account:3001
+      SMS_PROVIDER: console
+    ports: ["3004:3004"]
+    depends_on:
+      postgres-notification:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      account:
+        condition: service_started
+
+  # Member 4 - Notification RabbitMQ Worker
+  notification-worker:
+    build: ../services/notification
+    image: recettepay/notification:local
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    environment:
+      DATABASE_URL: postgres://notification:${POSTGRES_NOTIFICATION_PASSWORD}@postgres-notification:5432/notification
+      RABBITMQ_URL: amqp://${RABBITMQ_APP_USER}:${RABBITMQ_APP_PASSWORD}@rabbitmq:5672/
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in infra/.env}
+      ACCOUNT_SERVICE_URL: http://account:3001
+      SMS_PROVIDER: console
+    depends_on:
+      postgres-notification:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      account:
+        condition: service_started
+
+  # ------------------------------------------------------------ gateway
+  gateway:
+    build: ./gateway
+    image: recettepay/gateway:local
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    depends_on:
+      - account
+
+volumes:
+  rabbitmq-data:
+  postgres-account-data:
+  postgres-payment-data:
+  postgres-contract-data:
+  postgres-notification-data:

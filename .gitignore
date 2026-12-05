@@ -3,3 +3,7 @@ node_modules/
 .env
 __pycache__/
 *.log
+coverage/
+coverage.xml
+.env.*
+!.env.example

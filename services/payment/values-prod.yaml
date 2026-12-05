@@ -1,0 +1,31 @@
+# Values for the shared chart infra/helm/service (Member 3)
+nameOverride: payment
+image:
+  repository: ghcr.io/sanogoyaya/recettepay-payment
+  tag: main             # CI pushes :main on every merge into main; replaced by the commit SHA in the pipeline
+containerPort: 3002
+replicaCount: 2
+env:
+  PAYMENT_PROVIDER: campay
+  AUTO_CONFIRM_HOURS: "24"
+secretEnv:              # Kubernetes Secret "payment-secrets"
+  - DATABASE_URL
+  - RABBITMQ_URL
+  - JWT_SECRET
+  - CAMPAY_USERNAME
+  - CAMPAY_PASSWORD
+ingress:
+  path: /api/payments
+resources:
+  requests: { cpu: 50m, memory: 96Mi }
+  limits: { cpu: 250m, memory: 256Mi }
+cronJobs:
+  - name: auto-confirm
+    schedule: "*/15 * * * *"
+    command: ["flask", "--app", "wsgi", "jobs", "auto-confirm"]
+  - name: check-momo
+    schedule: "*/2 * * * *"
+    command: ["flask", "--app", "wsgi", "jobs", "check-momo"]
+  - name: detect-late
+    schedule: "0 20 * * *"
+    command: ["flask", "--app", "wsgi", "jobs", "detect-late"]
