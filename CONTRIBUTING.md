@@ -34,7 +34,7 @@ feature/<service>-<task>  --PR-->  develop (deploys to staging)  --PR-->  main (
 4. Add `sonar-project.properties` (copy the Account one) and create the SonarCloud project
    `<org>_recettepay-<service>` (see [docs/github-setup.md](docs/github-setup.md)).
 5. Add your folder to `.github/dependabot.yml`.
-6. After the first run, ask Member 1 to add `<service> / gate` to the required checks.
+6. After the first run, ask Member 1 to add `<service>-gate` to the required checks (give your gate job `name: <service>-gate`).
 
 ## Before you push
 
