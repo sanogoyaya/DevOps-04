@@ -4,7 +4,7 @@
 # Based on the official nginx image rather than nginxinc/nginx-unprivileged: the unprivileged image
 # lags behind security releases (it was still on 1.30.6 when 1.30.7 fixed CVE-2026-123633).
 # The RUN step below applies the same non-root changes nginx-unprivileged makes.
-FROM nginx:1.30-alpine
+FROM nginx:1.31-alpine
 
 # Upstream addresses; override them per environment (Kubernetes needs full DNS names,
 # e.g. ACCOUNT_UPSTREAM=account.staging.svc.cluster.local:3001).
