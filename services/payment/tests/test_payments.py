@@ -34,7 +34,9 @@ def test_wrong_role(client, contract):
 def test_database_url_postgres_scheme(monkeypatch):
     from app import _db_url
     monkeypatch.setenv("DATABASE_URL", "postgres://u:p@h:5432/payment")
-    assert _db_url() == "postgresql://u:p@h:5432/payment"
+    assert _db_url() == "postgresql+psycopg2://u:p@h:5432/payment"
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@h:5432/payment")
+    assert _db_url() == "postgresql+psycopg2://u:p@h:5432/payment"
 
 
 def test_cash_payment_is_pending_and_published(client, contract, bus):
@@ -240,3 +242,22 @@ def test_momo_pending_then_synced(app, client, contract, bus):
         assert services.sync_momo() == []
     runner = app.test_cli_runner()
     assert "updated 0" in runner.invoke(args=["jobs", "check-momo"]).output
+
+
+def test_token_cache_reuses_token_until_expiry():
+    from app.providers import TokenCache
+    now = [1000.0]
+    calls = []
+
+    def fetch():
+        calls.append(1)
+        return f"tok{len(calls)}", 3600
+
+    cache = TokenCache(fetch, margin=600, clock=lambda: now[0])
+    assert cache.get() == "tok1"
+    now[0] += 2999          # 50 min later: still valid
+    assert cache.get() == "tok1"
+    now[0] += 2             # 50 min + 1 s: renewed
+    assert cache.get() == "tok2"
+    cache.clear()
+    assert cache.get() == "tok3"
