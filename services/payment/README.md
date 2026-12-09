@@ -32,7 +32,7 @@ After the first start, protect the ledger in PostgreSQL:
 | Correction | `POST /{id}/corrections` creates a new row with `correctsId` → original stays visible |
 | States | Pending → Confirmed (owner, Mobile Money proof, or 24 h with no answer for cash) / Disputed (owner + reason). Disputed → Confirmed when resolved |
 | Status history | Every change is a new event row (who, what, when) = audit log |
-| Mobile Money | `PaymentProvider` interface (`request_payment`, `check_status`): `fake` (dev/tests), `mtn-sandbox` (MTN MoMo API direct), `campay` (aggregator: MTN + Orange Money). Chosen with `PAYMENT_PROVIDER` |
+| Mobile Money | `PaymentProvider` interface (`request_payment`, `check_status`): `fake` (dev/tests), `mtn-sandbox` (MTN MoMo API direct), `campay` (aggregator: MTN + Orange Money). Chosen with `PAYMENT_PROVIDER`. Access tokens are cached and renewed 10 min before they expire (MTN: 60 min) |
 | Balance | expected = daily amount × days since start; owed = expected − confirmed |
 
 ## Endpoints
@@ -68,6 +68,6 @@ Contracts and payloads: `docs/events.md`.
 ## My shared DevOps area
 
 - `docs/events.md` — event contracts
-- `infra/rabbitmq/` — exchange `recettepay.events` and dead-letter exchange, loaded when RabbitMQ starts
-- `infra/docker-compose.payment.yml` — added on top of the team Compose file: RabbitMQ definitions + MinIO
+- `infra/docker-compose.payment.yml` — added on top of the team Compose file: MinIO for the backups
+  (RabbitMQ needs no extra config: every service declares the exchange `recettepay.events` itself)
 - `infra/backup/` — encrypted `pg_dump` of the 4 databases to MinIO, 30-day retention, CronJob, restore procedure (`RESTORE.md`)

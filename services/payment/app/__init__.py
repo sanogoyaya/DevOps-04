@@ -11,9 +11,11 @@ from .providers import build_payment_provider
 
 def _db_url():
     url = os.getenv("DATABASE_URL", "sqlite:///payment.db")
-    # docker-compose uses postgres://, SQLAlchemy wants postgresql://
-    if url.startswith("postgres://"):
-        url = "postgresql://" + url[len("postgres://"):]
+    # docker-compose writes postgres://...; SQLAlchemy 2.1 reads postgresql://
+    # as the psycopg 3 driver, but we install psycopg2: name the driver.
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg2://" + url[len(prefix):]
     return url
 
 
